@@ -1,0 +1,79 @@
+let mongoose = require('mongoose');
+let productSchema = new mongoose.Schema({
+    title: {
+        type: String,
+        unique: [true, "title khong duoc trung"],
+        required: [true, "title khong duoc rong"]
+    },
+    slug: {
+        type: String,
+        unique: [true, "slug khong duoc trung"],
+        required: [true, "slug khong duoc rong"]
+    },
+    price: {
+        type: Number,
+        default: 0,
+        min: [0, "gia khong duoc nho hon 0"],
+    },
+    description: {
+        type: String,
+        default: ""
+    },
+    images: {
+        type: [String],
+        default: ["https://i.imgur.com/ZANVnHE.jpeg"]
+    },
+    category: {
+        type: mongoose.Types.ObjectId,
+        ref: 'category',
+        required: true
+    }
+    ,
+    isDeleted: {
+        type: Boolean,
+        default: false
+    }
+}, {
+    timestamps: true
+})
+
+//hook
+productSchema.pre('save', async function () {
+    this._wasNew = this.isNew;
+    //this.slug = this.slug + "-1"
+    let Product = this.constructor;
+    let products = await Product.find({
+        slug: new RegExp(this.slug, 'i')
+    });
+    if (products.length > 0) {
+        this.slug = this.slug + "-" + products.length
+    }
+})
+
+productSchema.post('save', async function (doc, next) {
+    try {
+        if (!doc._wasNew) {
+            return next();
+        }
+        let Inventory = require('./inventories');
+        await Inventory.findOneAndUpdate(
+            { product: doc._id },
+            {
+                $setOnInsert: {
+                    product: doc._id,
+                    stock: 0,
+                    reserved: 0,
+                    soldCount: 0
+                }
+            },
+            { upsert: true, new: true }
+        );
+        next();
+    } catch (error) {
+        next(error);
+    }
+})
+module.exports = new mongoose.model(
+    'product', productSchema
+)
+
